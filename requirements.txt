@@ -1,0 +1,5 @@
+aiohttp>=3.9
+cryptography>=42
+webauthn>=2.2,<3
+zeroconf>=0.130
+qrcode>=7.4
