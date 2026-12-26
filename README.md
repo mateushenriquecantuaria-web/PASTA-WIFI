@@ -11,6 +11,9 @@ envia e baixa arquivos pelo Chrome, entrando com digital, rosto ou um código.
 4. No celular, aponte a câmera para o QR code e instale o certificado (só na primeira vez).
 5. Abra `https://pastawifi.local:8443` e digite o código que aparece no PC.
 6. Toque em **Ativar digital ou rosto**. Nas próximas vezes, entre sem código.
+7. Toque em **Instalar aplicativo** para ter o ícone junto dos seus apps. Se o botão não
+   aparecer: menu ⋮ do Chrome → **Adicionar à tela inicial** → **Instalar**. No iPhone:
+   **Compartilhar → Adicionar à Tela de Início**.
 
 No PC, os arquivos ficam na pasta `PastaWiFi`, dentro da pasta do usuário.
 

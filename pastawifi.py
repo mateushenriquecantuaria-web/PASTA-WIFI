@@ -28,6 +28,9 @@ REDES = [ipaddress.ip_network(r) for r in ("10.0.0.0/8", "172.16.0.0/12", "192.1
 VER_NO_NAVEGADOR = {"image/jpeg", "image/png", "image/gif", "image/webp", "video/mp4",
                     "video/webm", "audio/mpeg", "audio/mp4", "application/pdf", "text/plain"}
 
+ICONES = Path(__file__).resolve().parent / "icones"
+PUBLICOS = {"/", "/app.webmanifest", "/sw.js", "/icones/192.png", "/icones/512.png"}  # sem login
+
 sessoes = {}   # token -> {"ate", "aparelho", "desafio"}
 desafios = {}  # id -> (desafio, validade)
 codigo = {"valor": "", "erros": 0, "bloqueado_ate": 0.0}
@@ -161,7 +164,7 @@ async def seguranca(req, handler):
         s = None
     if s:
         s["ate"] = time.time() + SESSAO_SEGUNDOS
-    elif req.path != "/" and not req.path.startswith("/entrar/"):
+    elif req.path not in PUBLICOS and not req.path.startswith("/entrar/"):
         return erro(401, "Entre de novo.")
     req["sessao"] = s
     r = await handler(req)
@@ -392,6 +395,8 @@ progress{width:100%;accent-color:var(--a)}.solta{outline:3px dashed var(--a)}cod
 """
 PAGINA = """<!doctype html><html lang="pt-BR"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>PastaWiFi</title>
+<link rel="manifest" href="/app.webmanifest"><link rel="icon" href="/icones/192.png">
+<link rel="apple-touch-icon" href="/icones/192.png"><meta name="theme-color" content="#0b6b50">
 <style nonce="@N@">@CSS@</style><main>
 <section id="login" hidden><h1>PastaWiFi</h1><p class="s">Entre para ver os arquivos.</p>
 <div class="cx" id="cxBio"><button class="p l" id="bBio">Entrar com digital ou rosto</button></div>
@@ -399,6 +404,8 @@ PAGINA = """<!doctype html><html lang="pt-BR"><meta charset="utf-8">
 <input type="text" id="cod" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="0000 0000" required>
 <button class="l">Entrar com código</button></form></section>
 <p id="msg" role="alert"></p>
+<div class="cx" id="cxInst" hidden><p>Tenha o PastaWiFi junto dos seus aplicativos.</p>
+<button class="l" id="bInst">Instalar aplicativo</button></div>
 <section id="app" hidden><div class="tp"><h1>PastaWiFi</h1><button id="bSair">Sair</button></div>
 <div class="cx" id="cxAtivar" hidden><p>Na próxima vez, entre sem código.</p>
 <button class="p l" id="bAtivar">Ativar digital ou rosto neste aparelho</button></div>
@@ -459,6 +466,10 @@ $("bEnv").onclick=()=>$("arq").click();$("arq").onchange=tenta(e=>envia(e.target
 addEventListener("dragover",e=>{e.preventDefault();$("solta").classList.add("solta")});
 addEventListener("dragleave",()=>$("solta").classList.remove("solta"));
 addEventListener("drop",tenta(e=>{$("solta").classList.remove("solta");if(!$("app").hidden)return envia(e.dataTransfer.files)}));
+let inst;addEventListener("beforeinstallprompt",e=>{e.preventDefault();inst=e;$("cxInst").hidden=false});
+addEventListener("appinstalled",()=>$("cxInst").hidden=true);
+$("bInst").onclick=tenta(async()=>{$("cxInst").hidden=true;await inst.prompt()});
+if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
 @LOGADO@?tenta(telaApp)():telaLogin();
 </script></html>"""
 INSTALAR = """<!doctype html><html lang="pt-BR"><meta charset="utf-8">
@@ -471,7 +482,28 @@ INSTALAR = """<!doctype html><html lang="pt-BR"><meta charset="utf-8">
 <p><b>Windows:</b> abra o arquivo → Instalar Certificado → Usuário Atual → “Autoridades de Certificação Raiz Confiáveis”. Feche e abra o Chrome.</p>
 <p class="s">Confira se a impressão SHA-256 é igual à da tela do PC:<br><code>@FP@</code></p></div>
 <div class="cx"><h2>3. Abra e salve nos favoritos</h2><a class="bt p l" href="@ORIGEM@">@ORIGEM@</a>
-<p class="s">Não abriu? Use <a href="https://@IP@:@PORTA@">https://@IP@:@PORTA@</a>. Por esse endereço a entrada é só com o código.</p></div></main></html>"""
+<p class="s">Não abriu? Use <a href="https://@IP@:@PORTA@">https://@IP@:@PORTA@</a>. Por esse endereço a entrada é só com o código.</p></div>
+<div class="cx"><h2>4. Coloque o ícone no celular</h2>
+<p><b>Android:</b> na página do PastaWiFi, toque em <b>Instalar aplicativo</b>. Se o botão não aparecer, use o menu ⋮ do Chrome → Adicionar à tela inicial → Instalar.</p>
+<p><b>iPhone:</b> Compartilhar → Adicionar à Tela de Início.</p></div></main></html>"""
+
+
+MANIFESTO = {
+    "id": "/", "name": "PastaWiFi", "short_name": "PastaWiFi", "lang": "pt-BR",
+    "description": "Arquivos do PC e do celular pelo Wi-Fi", "start_url": "/", "scope": "/",
+    "display": "standalone", "background_color": "#0b6b50", "theme_color": "#0b6b50",
+    "icons": [{"src": f"/icones/{t}.png", "sizes": f"{t}x{t}", "type": "image/png", "purpose": p}
+              for t in (192, 512) for p in ("any", "maskable")]}
+# Não guarda arquivos no celular: só mostra um aviso quando o PC não responde.
+SW = """const AVISO=`<!doctype html><html lang="pt-BR"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>PastaWiFi</title><style>@CSS@</style>
+<main><h1>PC não encontrado</h1><div class="cx"><p>Confira se o PC está ligado, com o PastaWiFi aberto, e se este aparelho está no mesmo Wi-Fi.</p>
+<a class="bt p l" href="/">Tentar de novo</a></div></main></html>`;
+addEventListener("install",()=>skipWaiting());
+addEventListener("activate",e=>e.waitUntil(clients.claim()));
+addEventListener("fetch",e=>{if(e.request.mode==="navigate"&&new URL(e.request.url).pathname==="/")
+ e.respondWith(fetch(e.request).catch(()=>new Response(AVISO,{headers:{"Content-Type":"text/html;charset=utf-8"}})))});
+"""
 
 
 def trocar(texto, **v):
@@ -486,8 +518,21 @@ async def pagina(req):
         PAGINA, N=n, CSS=CSS, HOST=HOST, LOGADO="true" if req["sessao"] else "false"))
     r.headers["Content-Security-Policy"] = (
         f"default-src 'none';script-src 'nonce-{n}';style-src 'nonce-{n}';connect-src 'self';"
+        "img-src 'self';manifest-src 'self';worker-src 'self';"
         "base-uri 'none';form-action 'self';frame-ancestors 'none'")
     return r
+
+
+async def manifesto(_):
+    return web.json_response(MANIFESTO, content_type="application/manifest+json")
+
+
+async def service_worker(_):
+    return web.Response(text=trocar(SW, CSS=CSS), content_type="text/javascript")
+
+
+async def icone(req):
+    return web.FileResponse(ICONES / f"{req.match_info['tam']}.png")
 
 
 # ---------------------------------------------------------------- início
@@ -503,6 +548,8 @@ async def principal():
     app = web.Application(middlewares=[seguranca])
     app["hosts"] = {f"{HOST}:{PORTA}", f"{ip}:{PORTA}"}
     app.add_routes([
+        web.get("/app.webmanifest", manifesto), web.get("/sw.js", service_worker),
+        web.get("/icones/{tam:192|512}.png", icone),
         web.get("/", pagina), web.post("/entrar/codigo", entrar_codigo),
         web.post("/entrar/bio-opcoes", bio_opcoes), web.post("/entrar/bio", bio_entrar),
         web.post("/cadastro/opcoes", cadastro_opcoes), web.post("/cadastro/salvar", cadastro_salvar),
