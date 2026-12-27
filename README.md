@@ -5,8 +5,8 @@ envia e baixa arquivos pelo Chrome, entrando com digital, rosto ou um código.
 
 ## Como usar (Windows)
 
-1. Instale o [Python](https://www.python.org/downloads/).
-2. Baixe este repositório (**Code → Download ZIP**), extraia e abra o `iniciar.bat`.
+1. Baixe o [PastaWiFi.exe](https://github.com/mateushenriquecantuaria-web/PASTA-WIFI/releases/latest/download/PastaWiFi.exe).
+2. Abra o arquivo. Se o Windows avisar que não conhece o programa: **Mais informações → Executar assim mesmo**.
 3. Se o Firewall do Windows perguntar, permita só em **redes privadas**.
 4. No celular, aponte a câmera para o QR code e instale o certificado (só na primeira vez).
 5. Abra `https://pastawifi.local:8443` e digite o código que aparece no PC.
@@ -34,6 +34,11 @@ o PC pode gastar os dados móveis.
 
 O GitHub gera e testa o `PastaWiFi.exe` a cada mudança: aba **Actions → Gerar EXE →** execução
 mais recente **→ Artifacts**. O `.exe` não precisa do Python instalado.
+
+Para publicar uma versão nova, crie uma tag como `v1.0.1`: a Release sai sozinha se o teste passar.
+
+Prefere rodar sem o `.exe`? Instale o [Python](https://www.python.org/downloads/), baixe este
+repositório (**Code → Download ZIP**), extraia e abra o `iniciar.bat`.
 
 ## Linux e Mac
 
