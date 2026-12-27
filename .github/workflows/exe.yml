@@ -17,18 +17,37 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt pyinstaller playwright
       - run: >
-          pyinstaller --onefile --console --name PastaWiFi --icon icones/app.ico
+          pyinstaller --onefile --windowed --name PastaWiFi --icon icones/app.ico
           --add-data "icones;icones" --collect-submodules zeroconf pastawifi.py
-      - name: Testar o EXE no Chrome
+      - name: Gerar o instalador
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $v = if ($env:GITHUB_REF -like "refs/tags/v*") { $env:GITHUB_REF_NAME.Substring(1) } else { "0.0.0" }
+          & $iscc /Q "/DVersao=$v" instalador.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Instalar, testar no Chrome e desinstalar
         env:
           CANAL: chrome
           CONFIAR: certutil -addstore Root "{ca}"
           PYTHONIOENCODING: utf-8
-        run: python testes/teste_programa.py dist/PastaWiFi.exe
+        run: |
+          Start-Process dist\PastaWiFi-Instalador.exe "/VERYSILENT /SUPPRESSMSGBOXES /TASKS=area,inicio" -Wait
+          $app = "$env:LOCALAPPDATA\Programs\PastaWiFi"
+          foreach ($f in "$app\PastaWiFi.exe", "$([Environment]::GetFolderPath('Desktop'))\PastaWiFi.lnk",
+                         "$([Environment]::GetFolderPath('Programs'))\PastaWiFi.lnk",
+                         "$([Environment]::GetFolderPath('Startup'))\PastaWiFi.lnk") {
+            if (-not (Test-Path $f)) { throw "faltou $f" } }
+          python testes/teste_programa.py "$app\PastaWiFi.exe"
+          if ($LASTEXITCODE) { exit 1 }
+          Start-Process "$app\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES" -Wait
+          Start-Sleep 3
+          if (Test-Path "$app\PastaWiFi.exe") { throw "a desinstalacao deixou o programa" }
+          echo "OK: instalador e desinstalador"
       - uses: actions/upload-artifact@v4
         with:
           name: PastaWiFi
-          path: dist/PastaWiFi.exe
+          path: dist/*.exe
           if-no-files-found: error
   publicar:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -44,8 +63,8 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          { cat .github/notas.md; echo; echo "SHA-256: \`$(sha256sum PastaWiFi.exe | cut -d' ' -f1)\`"; } > /tmp/notas.md
+          { cat .github/notas.md; printf '\n```\n'; sha256sum *.exe; echo '```'; } > /tmp/notas.md
           # A Release já existe quando a tag foi criada pela página do GitHub.
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag
-          gh release upload "$GITHUB_REF_NAME" PastaWiFi.exe --clobber
+          gh release upload "$GITHUB_REF_NAME" *.exe --clobber
           gh release edit "$GITHUB_REF_NAME" --title "PastaWiFi $GITHUB_REF_NAME" --notes-file /tmp/notas.md

@@ -5,7 +5,7 @@ envia e baixa arquivos pelo Chrome, entrando com digital, rosto ou um código.
 
 ## Como usar (Windows)
 
-1. Baixe o [PastaWiFi.exe](https://github.com/mateushenriquecantuaria-web/PASTA-WIFI/releases/latest/download/PastaWiFi.exe).
+1. Baixe o [instalador](https://github.com/mateushenriquecantuaria-web/PASTA-WIFI/releases/latest/download/PastaWiFi-Instalador.exe) (ou o [portátil](https://github.com/mateushenriquecantuaria-web/PASTA-WIFI/releases/latest/download/PastaWiFi.exe)).
 2. Abra o arquivo. Se o Windows avisar que não conhece o programa: **Mais informações → Executar assim mesmo**.
 3. Se o Firewall do Windows perguntar, permita só em **redes privadas**.
 4. No celular, aponte a câmera para o QR code e instale o certificado (só na primeira vez).
@@ -14,6 +14,9 @@ envia e baixa arquivos pelo Chrome, entrando com digital, rosto ou um código.
 7. Toque em **Instalar aplicativo** para ter o ícone junto dos seus apps. Se o botão não
    aparecer: menu ⋮ do Chrome → **Adicionar à tela inicial** → **Instalar**. No iPhone:
    **Compartilhar → Adicionar à Tela de Início**.
+
+A janela do programa mostra tudo: QR code, código, arquivos, aparelhos e ajuda.
+Para deixar funcionando, só minimize; fechar a janela encerra o acesso.
 
 No PC, os arquivos ficam na pasta `PastaWiFi`, dentro da pasta do usuário.
 
@@ -46,7 +49,8 @@ repositório (**Code → Download ZIP**), extraia e abra o `iniciar.bat`.
 ```bash
 python3 -m venv venv
 venv/bin/pip install -r requirements.txt
-venv/bin/python pastawifi.py
+venv/bin/python pastawifi.py             # janela (precisa do tkinter)
+venv/bin/python pastawifi.py --terminal  # sem janela
 ```
 
 ## Segurança

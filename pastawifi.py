@@ -1,6 +1,7 @@
 """PastaWiFi - pasta compartilhada pelo Wi-Fi, com login por digital ou rosto."""
 import asyncio, datetime as dt, hmac, io, ipaddress, json, mimetypes, os, re
 import secrets, shutil, socket, ssl, sys, time
+from collections import deque
 from pathlib import Path
 from urllib.parse import quote
 
@@ -38,6 +39,14 @@ PUBLICOS = {"/", "/app.webmanifest", "/sw.js", "/icones/192.png", "/icones/512.p
 sessoes = {}   # token -> {"ate", "aparelho", "desafio"}
 desafios = {}  # id -> (desafio, validade)
 codigo = {"valor": "", "erros": 0, "bloqueado_ate": 0.0}
+# O que a janela mostra. Só o servidor escreve aqui (fora os avisos).
+estado = {"pronto": False, "loop": None, "ip": "", "usb": [], "fp": "", "aparelhos": {},
+          "eventos": deque(maxlen=50)}
+
+
+def avisar(texto):
+    estado["eventos"].append(f"{time.strftime('%H:%M')}  {texto}")
+    print("  " + texto, flush=True)
 
 
 def meu_ip():
@@ -143,6 +152,16 @@ def ler_aparelhos():
 def salvar_aparelhos(aparelhos):
     gravar_privado(DADOS / "aparelhos.json",
                    json.dumps(aparelhos, ensure_ascii=False, indent=1).encode())
+    estado["aparelhos"] = aparelhos
+
+
+def tirar_aparelho(ident):
+    aparelhos = ler_aparelhos()
+    if aparelhos.pop(ident, None):
+        salvar_aparelhos(aparelhos)
+        for t in [t for t, s in sessoes.items() if s["aparelho"] == ident]:
+            del sessoes[t]
+        avisar("Aparelho removido.")
 
 
 def novo_codigo():
@@ -208,10 +227,10 @@ async def entrar_codigo(req):
         codigo["erros"] += 1
         if codigo["erros"] >= 5:
             codigo["bloqueado_ate"] = time.time() + 60
-            print("  ! 5 códigos errados seguidos. Código trocado.")
+            avisar("5 códigos errados seguidos. Código trocado.")
             novo_codigo()
         return erro(403, "Código errado. Veja o código na tela do PC.")
-    print(f"  Aparelho liberado pelo código ({req.remote}).")
+    avisar(f"Aparelho liberado pelo código ({req.remote}).")
     novo_codigo()  # cada código só serve uma vez
     return abrir_sessao()
 
@@ -293,11 +312,7 @@ async def listar_aparelhos(req):
 
 
 async def remover_aparelho(req):
-    ident, aparelhos = (await ler_json(req)).get("id"), ler_aparelhos()
-    if aparelhos.pop(ident, None):
-        salvar_aparelhos(aparelhos)
-        for t in [t for t, s in sessoes.items() if s["aparelho"] == ident]:
-            del sessoes[t]
+    tirar_aparelho((await ler_json(req)).get("id"))
     return web.json_response({"ok": True})
 
 
@@ -381,7 +396,7 @@ async def enviar(req):
         os.rename(temp, final)
     finally:
         temp.unlink(missing_ok=True)  # envio interrompido não deixa lixo
-    print(f"  Recebido: {final.name}")
+    avisar(f"Recebido: {final.name}")
     return web.json_response({"nome": final.name})
 
 
@@ -576,7 +591,8 @@ async def anunciar(ip):
 
 
 def avisar_usb(ip):
-    print(f"\n{desenhar_qr(f'https://{ip}:{PORTA}')}\n  CABO USB conectado. No celular, abra:  https://{ip}:{PORTA}"
+    avisar("Cabo USB conectado.")
+    print(f"\n{desenhar_qr(f'https://{ip}:{PORTA}')}\n  No celular, abra:                      https://{ip}:{PORTA}"
           f"\n  Primeira vez neste celular:            http://{ip}:{PORTA_INSTALAR}"
           "\n  Não abriu? No Windows: Configurações > Rede e Internet > Ethernet > Rede privada."
           f"\n  Código atual: {codigo['valor'][:4]} {codigo['valor'][4:]}\n", flush=True)
@@ -631,8 +647,8 @@ async def principal():
           f"\n  Impressão do certificado (SHA-256):\n  {fp}")
     novo_codigo()
     print("  Deixe esta janela aberta. Para parar: Ctrl+C.", flush=True)
-    if os.name == "nt":
-        os.startfile(PASTA)
+    estado.update(ip=ip, usb=usb, fp=fp, aparelhos=ler_aparelhos(),
+                  loop=asyncio.get_running_loop(), pronto=True)
     for i in usb:
         avisar_usb(i)
     try:
@@ -651,24 +667,39 @@ async def principal():
                 if i not in usb:
                     avisar_usb(i)
             if usb and not novo_usb:
-                print("  Cabo USB desconectado.", flush=True)
+                avisar("Cabo USB desconectado.")
             if novo_ip != ip:
-                print(f"  A rede mudou. Novo endereço: https://{novo_ip}:{PORTA}", flush=True)
+                avisar(f"A rede mudou. Novo endereço: https://{novo_ip}:{PORTA}")
                 await zc.async_close()
                 zc = await anunciar(novo_ip)
             ip, usb = novo_ip, novo_usb
+            estado.update(ip=ip, usb=usb)
     finally:
         await zc.async_close()
 
 
-if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8")
+def no_terminal():
     try:
         asyncio.run(principal())
     except KeyboardInterrupt:
         print("\n  PastaWiFi parado.")
     except OSError as e:
-        print(f"\n  Não foi possível iniciar: {e}\n  O PastaWiFi já está aberto em outra janela?")
-        if getattr(sys, "frozen", False) and sys.stdin and sys.stdin.isatty():
-            input("  Aperte Enter para fechar.")  # senão a janela do .exe some
-        sys.exit(1)
+        sys.exit(f"\n  Não foi possível iniciar: {e}\n  O PastaWiFi já está aberto em outra janela?")
+
+
+if __name__ == "__main__":
+    if os.environ.get("PASTAWIFI_REGISTRO"):  # usado nos testes: o .exe não tem terminal
+        sys.stdout = sys.stderr = open(os.environ["PASTAWIFI_REGISTRO"], "a", encoding="utf-8")
+    elif sys.stdout:
+        sys.stdout.reconfigure(encoding="utf-8")
+    if "--terminal" in sys.argv:
+        no_terminal()
+    else:
+        try:
+            import janela
+            janela.abrir(sys.modules[__name__], "--minimizado" in sys.argv)
+        except Exception as e:
+            if type(e).__name__ not in ("ImportError", "ModuleNotFoundError", "TclError"):
+                raise
+            print(f"  Sem janela ({e}). Usando o terminal.")  # Linux sem tela
+            no_terminal()

@@ -1,6 +1,8 @@
 Pasta compartilhada entre o PC e o celular, pelo Wi-Fi ou pelo cabo USB, com entrada por digital, rosto ou código.
 
-**Para usar:** baixe o `PastaWiFi.exe` abaixo e abra. Não precisa instalar o Python.
+**Para instalar:** baixe o `PastaWiFi-Instalador.exe` abaixo e abra. Ele cria os ícones no Menu Iniciar e na Área de Trabalho.
+
+**Sem instalar:** o `PastaWiFi.exe` é a versão portátil. Nenhum dos dois precisa do Python.
 
 O programa não tem assinatura digital, então o Windows pode mostrar um aviso: **Mais informações → Executar assim mesmo**.
 

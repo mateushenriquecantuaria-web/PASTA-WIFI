@@ -1,6 +1,7 @@
 """Abre o programa e testa pelo Chrome: código, digital simulada, envio e download.
 
 Uso: python testes/teste_programa.py COMANDO...   (ex.: dist/PastaWiFi.exe)
+No Windows, confere também se a janela abriu.
 """
 import os, re, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -9,15 +10,19 @@ from playwright.sync_api import sync_playwright
 base = Path(tempfile.mkdtemp())
 log = base / "log.txt"
 env = {**os.environ, "PASTAWIFI_PASTA": str(base / "pasta"), "PASTAWIFI_DADOS": str(base / "dados"),
-       "PYTHONUNBUFFERED": "1"}
-proc = subprocess.Popen(sys.argv[1:], env=env, stdout=log.open("wb"), stderr=subprocess.STDOUT)
-texto = lambda: log.read_text("utf-8", "replace")
+       "PASTAWIFI_REGISTRO": str(log)}
+proc = subprocess.Popen(sys.argv[1:], env=env)
+texto = lambda: log.read_text("utf-8", "replace") if log.exists() else ""
 try:
     for _ in range(60):
         if "Deixe esta janela" in texto() or proc.poll() is not None:
             break
         time.sleep(1)
     assert "Deixe esta janela" in texto(), "não iniciou:\n" + texto()
+    if os.name == "nt":
+        import ctypes
+        assert ctypes.windll.user32.FindWindowW(None, "PastaWiFi"), "a janela não abriu"
+        assert "Sem janela" not in texto(), texto()
     codigo = re.findall(r"aparelho:\s+(\d{4} \d{4})", texto())[-1]
     enviado = base / "ação.bin"
     enviado.write_bytes(os.urandom(5_000_000))
