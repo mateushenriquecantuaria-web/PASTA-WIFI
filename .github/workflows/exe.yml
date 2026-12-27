@@ -1,0 +1,31 @@
+name: Gerar EXE
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pyinstaller playwright
+      - run: >
+          pyinstaller --onefile --console --name PastaWiFi --icon icones/app.ico
+          --add-data "icones;icones" --collect-submodules zeroconf pastawifi.py
+      - name: Testar o EXE no Chrome
+        env:
+          CANAL: chrome
+          CONFIAR: certutil -addstore Root "{ca}"
+          PYTHONIOENCODING: utf-8
+        run: python testes/teste_programa.py dist/PastaWiFi.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PastaWiFi
+          path: dist/PastaWiFi.exe
+          if-no-files-found: error

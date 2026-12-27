@@ -4,6 +4,7 @@ import secrets, shutil, socket, ssl, sys, time
 from pathlib import Path
 from urllib.parse import quote
 
+import ifaddr
 import qrcode
 import webauthn
 from aiohttp import web
@@ -25,6 +26,9 @@ HOST, PORTA, PORTA_INSTALAR = "pastawifi.local", 8443, 8080
 ORIGEM = f"https://{HOST}:{PORTA}"
 SESSAO_SEGUNDOS = 60 * 60  # sai sozinho após 1 h sem uso
 REDES = [ipaddress.ip_network(r) for r in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+# Nomes que o Windows (e o Linux) dão à rede criada pelo celular no cabo USB.
+REDE_USB = re.compile(r"remote ndis|usb ?ncm|apple mobile device|^usb\d", re.I)
+REDE_VIRTUAL = re.compile(r"hyper-v|virtual|vmware|wsl|docker|tap-|wireguard|^(veth|br-|lo)", re.I)
 VER_NO_NAVEGADOR = {"image/jpeg", "image/png", "image/gif", "image/webp", "video/mp4",
                     "video/webm", "audio/mpeg", "audio/mp4", "application/pdf", "text/plain"}
 
@@ -43,6 +47,24 @@ def meu_ip():
             return s.getsockname()[0]
         except OSError:
             return "127.0.0.1"
+
+
+def ip_local(ip):
+    return any(ipaddress.ip_address(ip) in r for r in REDES)
+
+
+def enderecos():
+    """Devolve (IP no Wi-Fi, [IPs pelo cabo USB])."""
+    usb, outros = [], []
+    for placa in ifaddr.get_adapters():
+        for ip in (i.ip for i in placa.ips if isinstance(i.ip, str) and ip_local(i.ip)):
+            if REDE_USB.search(placa.nice_name):
+                usb.append(ip)
+            elif not REDE_VIRTUAL.search(placa.nice_name):
+                outros.append(ip)
+    rota = meu_ip()
+    # Com o cabo ligado, o Windows pode preferir a rede USB; o .local continua no Wi-Fi.
+    return (outros[0] if rota in usb and outros else rota), sorted(usb)
 
 
 def gravar_privado(arquivo, dados):
@@ -68,7 +90,7 @@ def montar_cert(nome, emissor, publica, dias):
             .not_valid_after(agora + dt.timedelta(days=dias)))
 
 
-def preparar_certificados(ip):
+def carregar_ca():
     arq_ca, arq_chave = DADOS / "ca.crt", DADOS / "ca.key"
     if arq_ca.exists() and arq_chave.exists():
         ca = x509.load_pem_x509_certificate(arq_ca.read_bytes())
@@ -91,10 +113,14 @@ def preparar_certificados(ip):
         gravar_privado(arq_chave, pem_chave(chave_ca))
         gravar_privado(arq_ca, ca.public_bytes(serialization.Encoding.PEM))
 
+    return ca, chave_ca
+
+
+def emitir_certificado(ctx, ca, chave_ca, ips):
+    """Cria o certificado do site para os IPs atuais e passa a usá-lo."""
     chave = ec.generate_private_key(ec.SECP256R1())
-    nomes = [x509.DNSName(HOST)]
-    if any(ipaddress.ip_address(ip) in r for r in REDES):
-        nomes.append(x509.IPAddress(ipaddress.ip_address(ip)))
+    nomes = [x509.DNSName(HOST)] + [x509.IPAddress(ipaddress.ip_address(i))
+                                    for i in ips if ip_local(i)]
     cert = (montar_cert(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, HOST)]),
                         ca.subject, chave.public_key(), 397)
             .add_extension(x509.SubjectAlternativeName(nomes), False)
@@ -105,10 +131,7 @@ def preparar_certificados(ip):
             .sign(chave_ca, hashes.SHA256()))
     gravar_privado(DADOS / "site.pem",
                    pem_chave(chave) + cert.public_bytes(serialization.Encoding.PEM))
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(DADOS / "site.pem")
-    return ctx, ca
 
 
 # ---------------------------------------------------------------- aparelhos e sessões
@@ -483,6 +506,7 @@ INSTALAR = """<!doctype html><html lang="pt-BR"><meta charset="utf-8">
 <p class="s">Confira se a impressão SHA-256 é igual à da tela do PC:<br><code>@FP@</code></p></div>
 <div class="cx"><h2>3. Abra e salve nos favoritos</h2><a class="bt p l" href="@ORIGEM@">@ORIGEM@</a>
 <p class="s">Não abriu? Use <a href="https://@IP@:@PORTA@">https://@IP@:@PORTA@</a>. Por esse endereço a entrada é só com o código.</p></div>
+<div class="cx"><h2>Pelo cabo USB</h2><p>Ligue o cabo e ative no celular: <b>Android:</b> Configurações → Conexões → Roteador Wi-Fi e ancoragem → <b>Ancoragem USB</b>. <b>iPhone:</b> Ajustes → Acesso Pessoal. O endereço do cabo aparece na tela do PC; por ele, a entrada é só com o código.</p></div>
 <div class="cx"><h2>4. Coloque o ícone no celular</h2>
 <p><b>Android:</b> na página do PastaWiFi, toque em <b>Instalar aplicativo</b>. Se o botão não aparecer, use o menu ⋮ do Chrome → Adicionar à tela inicial → Instalar.</p>
 <p><b>iPhone:</b> Compartilhar → Adicionar à Tela de Início.</p></div></main></html>"""
@@ -536,17 +560,42 @@ async def icone(req):
 
 
 # ---------------------------------------------------------------- início
+def desenhar_qr(link):
+    desenho, qr = io.StringIO(), qrcode.QRCode(border=2)
+    qr.add_data(link)
+    qr.print_ascii(out=desenho, invert=True)
+    return desenho.getvalue()
+
+
+async def anunciar(ip):
+    zc = AsyncZeroconf()
+    await zc.async_register_service(ServiceInfo(
+        "_https._tcp.local.", "PastaWiFi._https._tcp.local.", PORTA,
+        addresses=[socket.inet_aton(ip)], server=HOST + "."), allow_name_change=True)
+    return zc
+
+
+def avisar_usb(ip):
+    print(f"\n{desenhar_qr(f'https://{ip}:{PORTA}')}\n  CABO USB conectado. No celular, abra:  https://{ip}:{PORTA}"
+          f"\n  Primeira vez neste celular:            http://{ip}:{PORTA_INSTALAR}"
+          "\n  Não abriu? No Windows: Configurações > Rede e Internet > Ethernet > Rede privada."
+          f"\n  Código atual: {codigo['valor'][:4]} {codigo['valor'][4:]}\n", flush=True)
+
+
 async def principal():
     PASTA.mkdir(parents=True, exist_ok=True)
     DADOS.mkdir(parents=True, exist_ok=True, mode=0o700)
     for resto in PASTA.glob(".enviando-*"):
         resto.unlink(missing_ok=True)
-    ip = meu_ip()
-    tls, ca = preparar_certificados(ip)
+    ip, usb = enderecos()
+    ca, chave_ca = carregar_ca()
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.minimum_version = ssl.TLSVersion.TLSv1_2
+    emitir_certificado(tls, ca, chave_ca, [ip, *usb])
     fp = ca.fingerprint(hashes.SHA256()).hex(":").upper()
 
     app = web.Application(middlewares=[seguranca])
-    app["hosts"] = {f"{HOST}:{PORTA}", f"{ip}:{PORTA}"}
+    hosts = app["hosts"] = {f"{i}:{PORTA}" for i in (HOST, ip, *usb)}
     app.add_routes([
         web.get("/app.webmanifest", manifesto), web.get("/sw.js", service_worker),
         web.get("/icones/{tam:192|512}.png", icone),
@@ -558,9 +607,10 @@ async def principal():
         web.post("/enviar", enviar), web.post("/apagar", apagar)])
 
     # Página sem senha: mostra só as instruções e o certificado público.
-    async def instalar(_):
+    async def instalar(req):
+        aqui = req.url.host if f"{req.url.host}:{PORTA}" in hosts else ip
         return web.Response(content_type="text/html", text=trocar(
-            INSTALAR, CSS=CSS, FP=fp, ORIGEM=ORIGEM, IP=ip, PORTA=str(PORTA)))
+            INSTALAR, CSS=CSS, FP=fp, ORIGEM=ORIGEM, IP=aqui, PORTA=str(PORTA)))
 
     async def certificado(_):
         return web.Response(body=ca.public_bytes(serialization.Encoding.DER),
@@ -574,24 +624,39 @@ async def principal():
         await runner.setup()
         await web.TCPSite(runner, "0.0.0.0", porta, ssl_context=ctx).start()
 
-    zc = AsyncZeroconf()
-    await zc.async_register_service(ServiceInfo(
-        "_https._tcp.local.", "PastaWiFi._https._tcp.local.", PORTA,
-        addresses=[socket.inet_aton(ip)], server=HOST + "."), allow_name_change=True)
-
-    link, desenho = f"http://{ip}:{PORTA_INSTALAR}", io.StringIO()
-    qr = qrcode.QRCode(border=2)
-    qr.add_data(link)
-    qr.print_ascii(out=desenho, invert=True)
-    print(f"\n{desenho.getvalue()}\n  PRIMEIRA VEZ (aponte a câmera):  {link}"
+    zc = await anunciar(ip)
+    link = f"http://{ip}:{PORTA_INSTALAR}"
+    print(f"\n{desenhar_qr(link)}\n  PRIMEIRA VEZ (aponte a câmera):  {link}"
           f"\n  DEPOIS, use sempre:              {ORIGEM}\n  Pasta no PC:                     {PASTA}"
           f"\n  Impressão do certificado (SHA-256):\n  {fp}")
     novo_codigo()
     print("  Deixe esta janela aberta. Para parar: Ctrl+C.", flush=True)
     if os.name == "nt":
         os.startfile(PASTA)
+    for i in usb:
+        avisar_usb(i)
     try:
-        await asyncio.Event().wait()
+        while True:  # percebe cabo ligado ou desligado e troca de Wi-Fi
+            await asyncio.sleep(3)
+            try:
+                novo_ip, novo_usb = enderecos()
+            except OSError:  # a rede está mudando neste instante
+                continue
+            if (novo_ip, novo_usb) == (ip, usb):
+                continue
+            emitir_certificado(tls, ca, chave_ca, [novo_ip, *novo_usb])
+            hosts.clear()
+            hosts.update(f"{i}:{PORTA}" for i in (HOST, novo_ip, *novo_usb))
+            for i in novo_usb:
+                if i not in usb:
+                    avisar_usb(i)
+            if usb and not novo_usb:
+                print("  Cabo USB desconectado.", flush=True)
+            if novo_ip != ip:
+                print(f"  A rede mudou. Novo endereço: https://{novo_ip}:{PORTA}", flush=True)
+                await zc.async_close()
+                zc = await anunciar(novo_ip)
+            ip, usb = novo_ip, novo_usb
     finally:
         await zc.async_close()
 
@@ -603,4 +668,7 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         print("\n  PastaWiFi parado.")
     except OSError as e:
-        sys.exit(f"\n  Não foi possível iniciar: {e}\n  O PastaWiFi já está aberto em outra janela?")
+        print(f"\n  Não foi possível iniciar: {e}\n  O PastaWiFi já está aberto em outra janela?")
+        if getattr(sys, "frozen", False) and sys.stdin and sys.stdin.isatty():
+            input("  Aperte Enter para fechar.")  # senão a janela do .exe some
+        sys.exit(1)

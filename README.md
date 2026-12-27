@@ -17,6 +17,24 @@ envia e baixa arquivos pelo Chrome, entrando com digital, rosto ou um código.
 
 No PC, os arquivos ficam na pasta `PastaWiFi`, dentro da pasta do usuário.
 
+## Pelo cabo USB
+
+1. Ligue o celular ao PC com um cabo que transmita dados.
+2. No Android: **Configurações → Conexões → Roteador Wi-Fi e ancoragem → Ancoragem USB**.
+   No iPhone: **Ajustes → Acesso Pessoal** (o PC precisa do app Dispositivos Apple ou do iTunes).
+3. O PastaWiFi percebe o cabo e mostra um endereço e um QR code. Abra no celular e digite o código.
+
+Se não abrir, marque a rede do cabo como privada no Windows:
+**Configurações → Rede e Internet → Ethernet → Rede privada**.
+
+A ancoragem também divide a internet do celular com o PC. Se o celular não estiver no Wi-Fi,
+o PC pode gastar os dados móveis.
+
+## Gerar o .exe
+
+O GitHub gera e testa o `PastaWiFi.exe` a cada mudança: aba **Actions → Gerar EXE →** execução
+mais recente **→ Artifacts**. O `.exe` não precisa do Python instalado.
+
 ## Linux e Mac
 
 ```bash
@@ -37,7 +55,8 @@ As chaves ficam em `.pastawifi`, na pasta do usuário. Não compartilhe essa pas
 
 ## Limites
 
-- Só funciona no mesmo Wi-Fi, com o PC ligado e o programa aberto.
+- Só funciona no mesmo Wi-Fi ou pelo cabo USB, com o PC ligado e o programa aberto.
+- Pelo cabo USB, a entrada é só com o código.
 - Muitos celulares Android só aceitam a digital, não o rosto.
 - Em Android anterior ao 12, `pastawifi.local` pode não abrir: use o endereço com IP
   mostrado na página de instalação. Nele, a entrada é só com o código.
