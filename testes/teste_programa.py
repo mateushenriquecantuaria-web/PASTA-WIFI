@@ -21,6 +21,10 @@ try:
     codigo = re.findall(r"aparelho:\s+(\d{4} \d{4})", texto())[-1]
     enviado = base / "ação.bin"
     enviado.write_bytes(os.urandom(5_000_000))
+    # Confia no certificado antes de abrir o Chrome, que só lê a lista ao iniciar.
+    confiar = os.environ.get("CONFIAR")
+    if confiar:
+        subprocess.run(confiar.replace("{ca}", str(base / "dados" / "ca.crt")), shell=True, check=True)
     proxy = os.environ.get("HTTPS_PROXY")
     with sync_playwright() as pw:
         b = pw.chromium.launch(channel=os.environ.get("CANAL"), args=[
@@ -33,10 +37,6 @@ try:
         cdp.send("WebAuthn.addVirtualAuthenticator", {"options": {
             "protocol": "ctap2", "transport": "internal", "hasResidentKey": True,
             "hasUserVerification": True, "isUserVerified": True, "automaticPresenceSimulation": True}})
-        # O certificado do teste precisa estar confiado (veja CONFIAR no workflow).
-        confiar = os.environ.get("CONFIAR")
-        if confiar:
-            subprocess.run(confiar.replace("{ca}", str(base / "dados" / "ca.crt")), shell=True, check=True)
         p.goto("https://pastawifi.local:8443")
         p.fill("#cod", codigo)
         p.click("text=Entrar com código")
