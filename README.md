@@ -35,7 +35,8 @@ o PC pode gastar os dados móveis.
 O GitHub gera e testa o `PastaWiFi.exe` a cada mudança: aba **Actions → Gerar EXE →** execução
 mais recente **→ Artifacts**. O `.exe` não precisa do Python instalado.
 
-Para publicar uma versão nova, crie uma tag como `v1.0.1`: a Release sai sozinha se o teste passar.
+Para publicar uma versão nova: **Releases → Draft a new release**, crie uma tag como `v1.0.1` e
+clique em **Publish release**. O `.exe` entra na Release em alguns minutos, se o teste passar.
 
 Prefere rodar sem o `.exe`? Instale o [Python](https://www.python.org/downloads/), baixe este
 repositório (**Code → Download ZIP**), extraia e abra o `iniciar.bat`.

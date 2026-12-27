@@ -45,4 +45,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           { cat .github/notas.md; echo; echo "SHA-256: \`$(sha256sum PastaWiFi.exe | cut -d' ' -f1)\`"; } > /tmp/notas.md
-          gh release create "$GITHUB_REF_NAME" PastaWiFi.exe --verify-tag --title "PastaWiFi $GITHUB_REF_NAME" --notes-file /tmp/notas.md
+          # A Release já existe quando a tag foi criada pela página do GitHub.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag
+          gh release upload "$GITHUB_REF_NAME" PastaWiFi.exe --clobber
+          gh release edit "$GITHUB_REF_NAME" --title "PastaWiFi $GITHUB_REF_NAME" --notes-file /tmp/notas.md
